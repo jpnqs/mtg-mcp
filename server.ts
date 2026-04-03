@@ -18,6 +18,7 @@ type IndexedChunk = {
 };
 
 const DOCS_DIR = path.resolve(process.cwd(), 'docs');
+const INDEXED_DIR = path.join(DOCS_DIR, '.indexed');
 const EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
 const ALLOWED_EXTENSIONS = new Set(['.md', '.txt', '.json', '.html', '.htm', '.csv']);
 const CHUNK_SIZE_WORDS = 220;
@@ -138,6 +139,10 @@ async function listDocsFiles(rootDir: string): Promise<string[]> {
             const resolved = path.join(current, entry.name);
 
             if (entry.isDirectory()) {
+                if (entry.name === '.indexed') {
+                    continue; // skip the cache directory
+                }
+
                 stack.push(resolved);
                 continue;
             }
@@ -150,6 +155,37 @@ async function listDocsFiles(rootDir: string): Promise<string[]> {
     }
 
     return filePaths;
+}
+
+function getCacheFilePath(relativeDocPath: string): string {
+    const baseName = relativeDocPath.replace(/\//g, '__');
+    return path.join(INDEXED_DIR, `${baseName}.json`);
+}
+
+async function saveCachedChunks(relativeDocPath: string, fileChunks: IndexedChunk[]): Promise<void> {
+    await fs.mkdir(INDEXED_DIR, { recursive: true });
+    const cachePath = getCacheFilePath(relativeDocPath);
+    await fs.writeFile(cachePath, JSON.stringify(fileChunks, null, 2), 'utf-8');
+}
+
+async function loadCachedChunks(relativeDocPath: string, sourceModifiedMs: number): Promise<IndexedChunk[] | null> {
+    const cachePath = getCacheFilePath(relativeDocPath);
+    try {
+        const cacheStat = await fs.stat(cachePath);
+        if (cacheStat.mtimeMs < sourceModifiedMs) {
+            return null; // cache is stale
+        }
+
+        const raw = await fs.readFile(cachePath, 'utf-8');
+        const parsed = JSON.parse(raw) as IndexedChunk[];
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+            return null;
+        }
+
+        return parsed;
+    } catch {
+        return null; // cache file doesn't exist or is invalid
+    }
 }
 
 async function buildDocsIndex() {
@@ -176,6 +212,8 @@ async function buildDocsIndex() {
     let skippedBySize = 0;
     const startTime = Date.now();
 
+    let cachedCount = 0;
+
     for (const [fileIdx, filePath] of files.entries()) {
         const stats = await fs.stat(filePath);
         if (stats.size > MAX_FILE_SIZE_BYTES) {
@@ -185,13 +223,25 @@ async function buildDocsIndex() {
             continue;
         }
 
+        const relativePath = path.relative(DOCS_DIR, filePath).split(path.sep).join('/');
+
+        // Try loading from cache first
+        const cached = await loadCachedChunks(relativePath, stats.mtimeMs);
+        if (cached) {
+            nextChunks.push(...cached);
+            cachedCount += 1;
+            indexLog.step(fileIdx + 1, files.length, `Loaded ${relativePath} from cache → ${cached.length} chunk(s)`);
+            continue;
+        }
+
+        // No valid cache — index from source
         const text = await readDocument(filePath);
         const fileChunks = chunkText(text, CHUNK_SIZE_WORDS, CHUNK_OVERLAP_WORDS);
-        const relativePath = path.relative(DOCS_DIR, filePath).split(path.sep).join('/');
+        const fileIndexedChunks: IndexedChunk[] = [];
 
         for (const [chunkIndex, chunk] of fileChunks.entries()) {
             const embedding = await embedText(chunk.text);
-            nextChunks.push({
+            const indexedChunk: IndexedChunk = {
                 id: `${relativePath}::${chunkIndex}`,
                 filePath: relativePath,
                 chunkIndex,
@@ -199,10 +249,16 @@ async function buildDocsIndex() {
                 endWord: chunk.endWord,
                 text: chunk.text,
                 embedding,
-            });
+            };
+            fileIndexedChunks.push(indexedChunk);
         }
 
-        indexLog.step(fileIdx + 1, files.length, `Indexed ${relativePath} → ${fileChunks.length} chunk(s)`);
+        nextChunks.push(...fileIndexedChunks);
+
+        // Save to cache
+        await saveCachedChunks(relativePath, fileIndexedChunks);
+
+        indexLog.step(fileIdx + 1, files.length, `Indexed ${relativePath} → ${fileChunks.length} chunk(s), saved to cache`);
     }
 
     chunks = nextChunks;
@@ -212,8 +268,11 @@ async function buildDocsIndex() {
 
     indexLog.success('Indexing complete!');
     indexLog.stat('Files indexed', indexedFileCount);
+    indexLog.stat('Loaded from cache', cachedCount);
+    indexLog.stat('Freshly embedded', indexedFileCount - cachedCount);
     indexLog.stat('Total chunks', chunks.length);
     indexLog.stat('Embedding model', EMBEDDING_MODEL);
+    indexLog.stat('Cache directory', INDEXED_DIR);
     indexLog.stat('Duration', elapsed < 1000 ? `${elapsed}ms` : `${(elapsed / 1000).toFixed(2)}s`);
     if (skippedBySize > 0) {
         indexLog.stat('Skipped (oversized)', skippedBySize);
