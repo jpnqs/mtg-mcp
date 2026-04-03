@@ -1,0 +1,35 @@
+{
+  "name": "mtg-mcp",
+  "version": "1.0.0",
+  "description": "MCP Server for retrieving informations about Magic: The Gathering cards",
+  "main": "server.ts",
+  "type": "module",
+  "scripts": {
+    "start": "npx tsx server.ts",
+    "inspect": "npx @modelcontextprotocol/inspector npx tsx server.ts",
+    "test": "node index.js"
+  },
+  "keywords": [
+    "MCP",
+    "MTG",
+    "Magic",
+    "Magic:",
+    "The",
+    "Gathering"
+  ],
+  "author": "jpnqs",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "@xenova/transformers": "^2.17.2",
+    "chalk": "^5.6.2",
+    "mtgsdk-ts": "^1.1.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.2",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "tsx": "^4.21.0"
+  }
+}
