@@ -91,7 +91,7 @@ export class Logger {
         const dur = durationMs < 1000
             ? `${Math.round(durationMs)}ms`
             : `${(durationMs / 1000).toFixed(2)}s`;
-        const summary = resultSummary ? chalk.dim(` — ${resultSummary}`) : '';
+        const summary = resultSummary ? chalk.dim(` - ${resultSummary}`) : '';
         console.error(`${timestamp()} ${chalk.green('✔')} ${chalk.bgGreen.black(' DONE ')} ${chalk.green.bold(toolName)} ${chalk.dim(`(${dur})`)}${summary}`);
     }
 

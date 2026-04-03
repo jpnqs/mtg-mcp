@@ -9,7 +9,7 @@ const inputSchema = z.object({
     cmc: z.number().optional().describe('Converted mana cost'),
     colors: z.string().optional().describe('Card colors. Use comma for AND (red,white), pipe for OR (red|white)'),
     colorIdentity: z.string().optional().describe('Color identity by color code (R, U, G, B, W)'),
-    type: z.string().optional().describe('Full card type as printed (e.g. "Legendary Creature — Angel")'),
+    type: z.string().optional().describe('Full card type as printed (e.g. "Legendary Creature - Angel")'),
     supertypes: z.string().optional().describe('Card supertypes: Basic, Legendary, Snow, World, Ongoing'),
     types: z.string().optional().describe('Card types: Instant, Sorcery, Artifact, Creature, Enchantment, Land, Planeswalker'),
     subtypes: z.string().optional().describe('Card subtypes (e.g. Human, Angel, Equipment)'),

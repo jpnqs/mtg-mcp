@@ -31,6 +31,6 @@ Desktop.ini
 .env
 .env.*
 
-# Docs — only keep .gitkeep
+# Docs - only keep .gitkeep
 docs/*
 !docs/.gitkeep

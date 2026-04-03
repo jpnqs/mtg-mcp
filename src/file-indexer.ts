@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pipeline } from '@xenova/transformers';
 import { Logger } from './logger.js';
+import { CHUNK_SIZE_WORDS as DEFAULT_CHUNK_SIZE, CHUNK_OVERLAP_WORDS as DEFAULT_CHUNK_OVERLAP } from './config.js';
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -29,7 +30,7 @@ export type DocumentInput = {
     relativePath: string;
     /** Plain-text content of the document. */
     text: string;
-    /** Source file modification time (epoch ms) — used for cache invalidation. */
+    /** Source file modification time (epoch ms) - used for cache invalidation. */
     sourceModifiedMs: number;
 };
 
@@ -84,8 +85,8 @@ export class FileIndexer {
     }) {
         this.embeddingModel = options.embeddingModel;
         this.cacheDir = options.cacheDir;
-        this.chunkSizeWords = options.chunkSizeWords ?? 220;
-        this.chunkOverlapWords = options.chunkOverlapWords ?? 40;
+        this.chunkSizeWords = options.chunkSizeWords ?? DEFAULT_CHUNK_SIZE;
+        this.chunkOverlapWords = options.chunkOverlapWords ?? DEFAULT_CHUNK_OVERLAP;
     }
 
     // ── Public getters ───────────────────────────────────────────────
@@ -193,7 +194,7 @@ export class FileIndexer {
     /**
      * Index an array of pre-loaded documents.
      *
-     * File discovery and reading is the caller's responsibility — the
+     * File discovery and reading is the caller's responsibility - the
      * indexer only cares about the text content, a relative path for
      * identification / caching, and the source modification time.
      */
@@ -220,7 +221,7 @@ export class FileIndexer {
                 continue;
             }
 
-            // No valid cache — chunk and embed from provided text
+            // No valid cache - chunk and embed from provided text
             const fileChunks = this.chunkText(doc.text);
             const fileIndexedChunks: IndexedChunk[] = [];
 

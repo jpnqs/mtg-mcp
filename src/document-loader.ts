@@ -10,7 +10,7 @@ export type DocumentLoaderOptions = {
     docsDir: string;
     /** File extensions to include. */
     allowedExtensions: Set<string>;
-    /** Maximum file size in bytes — files larger than this are skipped. */
+    /** Maximum file size in bytes - files larger than this are skipped. */
     maxFileSizeBytes: number;
     /** Directory names to skip during traversal (e.g. cache dirs). */
     skipDirs?: Set<string>;

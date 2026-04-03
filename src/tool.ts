@@ -24,7 +24,7 @@ export type ToolConfig<InputArgs extends ZodRawShapeCompat | AnySchema | undefin
  * Separates the **definition** (name, title, description, schemas) from the
  * **implementation** (execute method). Each concrete tool overrides both.
  *
- * @template TInput — The Zod schema (or `undefined`) that describes the
+ * @template TInput - The Zod schema (or `undefined`) that describes the
  *                     tool's input. This is the same type argument you
  *                     would pass to `McpServer.registerTool`.
  */

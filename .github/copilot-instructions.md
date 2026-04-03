@@ -1,4 +1,4 @@
-# Copilot Instructions — MTG MCP Server
+# Copilot Instructions - MTG MCP Server
 
 This workspace is an MCP (Model Context Protocol) server for Magic: The Gathering.
 
@@ -9,7 +9,7 @@ This workspace is an MCP (Model Context Protocol) server for Magic: The Gatherin
 Use when you need **detailed information about a single, specific card** and you already know its ID.
 
 - ✅ "Get me the card with ID 386616"
-- ❌ Don't use this to search — use `query-cards` instead.
+- ❌ Don't use this to search - use `query-cards` instead.
 
 ### `query-cards`
 
@@ -22,12 +22,12 @@ Use when **searching or filtering** cards by any attribute (name, color, type, s
 
 ### `search-documentation`
 
-Use when the question is about **Magic: The Gathering rules, game mechanics, or concepts** — not about specific cards.
+Use when the question is about **Magic: The Gathering rules, game mechanics, or concepts** - not about specific cards.
 
 - ✅ "How does trample work?"
 - ✅ "What are the steps of the combat phase?"
 - ✅ "Explain the stack and priority"
-- ❌ Don't use this to look up card data — use `query-cards` instead.
+- ❌ Don't use this to look up card data - use `query-cards` instead.
 
 ## Decision Flowchart
 

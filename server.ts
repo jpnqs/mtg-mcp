@@ -1,22 +1,26 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import path from 'node:path';
 import { Logger } from './src/logger.js';
 import { FileIndexer } from './src/file-indexer.js';
 import { DocumentLoader } from './src/document-loader.js';
 import { GetCardTool } from './src/tools/get-card.js';
 import { QueryCardsTool } from './src/tools/query-cards.js';
 import { SearchDocumentationTool } from './src/tools/search-documentation.js';
-
-const DOCS_DIR = path.resolve(process.cwd(), 'docs');
-const INDEXED_DIR = path.join(DOCS_DIR, '.indexed');
-const EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
-const ALLOWED_EXTENSIONS = new Set(['.md', '.txt', '.json', '.html', '.htm', '.csv']);
-const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+import {
+    DOCS_DIR,
+    INDEXED_DIR,
+    EMBEDDING_MODEL,
+    ALLOWED_EXTENSIONS,
+    MAX_FILE_SIZE_BYTES,
+    CHUNK_SIZE_WORDS,
+    CHUNK_OVERLAP_WORDS,
+} from './src/config.js';
 
 const indexer = new FileIndexer({
     embeddingModel: EMBEDDING_MODEL,
     cacheDir: INDEXED_DIR,
+    chunkSizeWords: CHUNK_SIZE_WORDS,
+    chunkOverlapWords: CHUNK_OVERLAP_WORDS,
 });
 
 const loader = new DocumentLoader({
