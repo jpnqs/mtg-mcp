@@ -5,102 +5,20 @@ import * as Magic from 'mtgsdk-ts';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Logger } from './src/logger.js';
-import { pipeline } from '@xenova/transformers';
-
-type IndexedChunk = {
-    id: string;
-    filePath: string;
-    chunkIndex: number;
-    startWord: number;
-    endWord: number;
-    text: string;
-    embedding: number[];
-};
+import { FileIndexer, type DocumentInput } from './src/file-indexer.js';
 
 const DOCS_DIR = path.resolve(process.cwd(), 'docs');
 const INDEXED_DIR = path.join(DOCS_DIR, '.indexed');
 const EMBEDDING_MODEL = 'Xenova/all-MiniLM-L6-v2';
 const ALLOWED_EXTENSIONS = new Set(['.md', '.txt', '.json', '.html', '.htm', '.csv']);
-const CHUNK_SIZE_WORDS = 220;
-const CHUNK_OVERLAP_WORDS = 40;
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
 
-let chunks: IndexedChunk[] = [];
-let lastIndexedAt: string | null = null;
-let indexedFileCount = 0;
-let embedderPromise: Promise<(input: string, options: { pooling: 'mean'; normalize: boolean }) => Promise<{ data: Float32Array | number[] }>> | null = null;
+const indexer = new FileIndexer({
+    embeddingModel: EMBEDDING_MODEL,
+    cacheDir: INDEXED_DIR,
+});
 
-function normalizeWhitespace(text: string) {
-    return text.replace(/\s+/g, ' ').trim();
-}
 
-function cosineSimilarity(a: number[], b: number[]) {
-    let dotProduct = 0;
-    let normA = 0;
-    let normB = 0;
-    const length = Math.min(a.length, b.length);
-
-    for (let index = 0; index < length; index += 1) {
-        const valueA = a[index] ?? 0;
-        const valueB = b[index] ?? 0;
-        dotProduct += valueA * valueB;
-        normA += valueA * valueA;
-        normB += valueB * valueB;
-    }
-
-    if (normA === 0 || normB === 0) {
-        return 0;
-    }
-
-    return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
-}
-
-function chunkText(text: string, chunkSizeWords: number, overlapWords: number) {
-    const cleaned = normalizeWhitespace(text);
-    if (!cleaned) {
-        return [] as Array<{ text: string; startWord: number; endWord: number }>;
-    }
-
-    const words = cleaned.split(' ');
-    const safeChunkSize = Math.max(50, chunkSizeWords);
-    const safeOverlap = Math.max(0, Math.min(overlapWords, safeChunkSize - 1));
-    const step = safeChunkSize - safeOverlap;
-    const output: Array<{ text: string; startWord: number; endWord: number }> = [];
-
-    for (let start = 0; start < words.length; start += step) {
-        const end = Math.min(words.length, start + safeChunkSize);
-        const chunkWords = words.slice(start, end);
-        if (chunkWords.length < 15) {
-            continue;
-        }
-
-        output.push({
-            text: chunkWords.join(' '),
-            startWord: start,
-            endWord: end,
-        });
-
-        if (end >= words.length) {
-            break;
-        }
-    }
-
-    return output;
-}
-
-async function getEmbedder() {
-    if (!embedderPromise) {
-        embedderPromise = pipeline('feature-extraction', EMBEDDING_MODEL) as Promise<(input: string, options: { pooling: 'mean'; normalize: boolean }) => Promise<{ data: Float32Array | number[] }>>;
-    }
-
-    return embedderPromise;
-}
-
-async function embedText(text: string) {
-    const embedder = await getEmbedder();
-    const result = await embedder(text, { pooling: 'mean', normalize: true });
-    return Array.from(result.data);
-}
 
 async function readDocument(filePath: string) {
     const extension = path.extname(filePath).toLowerCase();
@@ -157,126 +75,46 @@ async function listDocsFiles(rootDir: string): Promise<string[]> {
     return filePaths;
 }
 
-function getCacheFilePath(relativeDocPath: string): string {
-    const baseName = relativeDocPath.replace(/\//g, '__');
-    return path.join(INDEXED_DIR, `${baseName}.json`);
-}
 
-async function saveCachedChunks(relativeDocPath: string, fileChunks: IndexedChunk[]): Promise<void> {
-    await fs.mkdir(INDEXED_DIR, { recursive: true });
-    const cachePath = getCacheFilePath(relativeDocPath);
-    await fs.writeFile(cachePath, JSON.stringify(fileChunks, null, 2), 'utf-8');
-}
 
-async function loadCachedChunks(relativeDocPath: string, sourceModifiedMs: number): Promise<IndexedChunk[] | null> {
-    const cachePath = getCacheFilePath(relativeDocPath);
-    try {
-        const cacheStat = await fs.stat(cachePath);
-        if (cacheStat.mtimeMs < sourceModifiedMs) {
-            return null; // cache is stale
-        }
-
-        const raw = await fs.readFile(cachePath, 'utf-8');
-        const parsed = JSON.parse(raw) as IndexedChunk[];
-        if (!Array.isArray(parsed) || parsed.length === 0) {
-            return null;
-        }
-
-        return parsed;
-    } catch {
-        return null; // cache file doesn't exist or is invalid
-    }
-}
-
-async function buildDocsIndex() {
-    const indexLog = new Logger('indexer');
-    indexLog.header('Documentation Indexer');
+async function loadDocuments(): Promise<DocumentInput[]> {
+    const loadLog = new Logger('loader');
 
     const docsStats = await fs.stat(DOCS_DIR).catch(() => null);
     if (!docsStats || !docsStats.isDirectory()) {
-        chunks = [];
-        indexedFileCount = 0;
-        lastIndexedAt = new Date().toISOString();
-        indexLog.warn(`Docs folder not found at ${DOCS_DIR}. Create it and restart to enable search.`);
-        return;
+        loadLog.warn(`Docs folder not found at ${DOCS_DIR}. Create it and restart to enable search.`);
+        return [];
     }
 
     const files = await listDocsFiles(DOCS_DIR);
-    indexLog.info(`Discovered ${files.length} document(s) in ${DOCS_DIR}`);
-    for (const file of files) {
-        const rel = path.relative(DOCS_DIR, file).split(path.sep).join('/');
-        indexLog.stat('  File', rel);
-    }
+    loadLog.info(`Discovered ${files.length} document(s) in ${DOCS_DIR}`);
 
-    const nextChunks: IndexedChunk[] = [];
+    const documents: DocumentInput[] = [];
     let skippedBySize = 0;
-    const startTime = Date.now();
 
-    let cachedCount = 0;
-
-    for (const [fileIdx, filePath] of files.entries()) {
+    for (const filePath of files) {
         const stats = await fs.stat(filePath);
+        const relativePath = path.relative(DOCS_DIR, filePath).split(path.sep).join('/');
+
         if (stats.size > MAX_FILE_SIZE_BYTES) {
-            const relativePath = path.relative(DOCS_DIR, filePath).split(path.sep).join('/');
-            indexLog.warn(`Skipped oversized file: ${relativePath} (${(stats.size / 1024 / 1024).toFixed(1)} MB)`);
+            loadLog.warn(`Skipped oversized file: ${relativePath} (${(stats.size / 1024 / 1024).toFixed(1)} MB)`);
             skippedBySize += 1;
             continue;
         }
 
-        const relativePath = path.relative(DOCS_DIR, filePath).split(path.sep).join('/');
-
-        // Try loading from cache first
-        const cached = await loadCachedChunks(relativePath, stats.mtimeMs);
-        if (cached) {
-            nextChunks.push(...cached);
-            cachedCount += 1;
-            indexLog.step(fileIdx + 1, files.length, `Loaded ${relativePath} from cache → ${cached.length} chunk(s)`);
-            continue;
-        }
-
-        // No valid cache — index from source
         const text = await readDocument(filePath);
-        const fileChunks = chunkText(text, CHUNK_SIZE_WORDS, CHUNK_OVERLAP_WORDS);
-        const fileIndexedChunks: IndexedChunk[] = [];
-
-        for (const [chunkIndex, chunk] of fileChunks.entries()) {
-            const embedding = await embedText(chunk.text);
-            const indexedChunk: IndexedChunk = {
-                id: `${relativePath}::${chunkIndex}`,
-                filePath: relativePath,
-                chunkIndex,
-                startWord: chunk.startWord,
-                endWord: chunk.endWord,
-                text: chunk.text,
-                embedding,
-            };
-            fileIndexedChunks.push(indexedChunk);
-        }
-
-        nextChunks.push(...fileIndexedChunks);
-
-        // Save to cache
-        await saveCachedChunks(relativePath, fileIndexedChunks);
-
-        indexLog.step(fileIdx + 1, files.length, `Indexed ${relativePath} → ${fileChunks.length} chunk(s), saved to cache`);
+        documents.push({
+            relativePath,
+            text,
+            sourceModifiedMs: stats.mtimeMs,
+        });
     }
 
-    chunks = nextChunks;
-    indexedFileCount = files.length - skippedBySize;
-    lastIndexedAt = new Date().toISOString();
-    const elapsed = Date.now() - startTime;
-
-    indexLog.success('Indexing complete!');
-    indexLog.stat('Files indexed', indexedFileCount);
-    indexLog.stat('Loaded from cache', cachedCount);
-    indexLog.stat('Freshly embedded', indexedFileCount - cachedCount);
-    indexLog.stat('Total chunks', chunks.length);
-    indexLog.stat('Embedding model', EMBEDDING_MODEL);
-    indexLog.stat('Cache directory', INDEXED_DIR);
-    indexLog.stat('Duration', elapsed < 1000 ? `${elapsed}ms` : `${(elapsed / 1000).toFixed(2)}s`);
     if (skippedBySize > 0) {
-        indexLog.stat('Skipped (oversized)', skippedBySize);
+        loadLog.stat('Skipped (oversized)', skippedBySize);
     }
+
+    return documents;
 }
 
 const server = new McpServer({
@@ -385,16 +223,16 @@ server.registerTool(
         toolLog.toolStart('search-documentation', { query: args.query, topK: args.topK, minScore: args.minScore });
         const start = Date.now();
 
-        if (chunks.length === 0) {
+        if (indexer.totalChunks === 0) {
             toolLog.toolError('search-documentation', Date.now() - start, 'No indexed content available');
             return {
                 content: [{
                     type: 'text',
                     text: JSON.stringify({
                         query: args.query,
-                        indexedFiles: indexedFileCount,
-                        indexedChunks: chunks.length,
-                        lastIndexedAt,
+                        indexedFiles: indexer.indexedFileCount,
+                        indexedChunks: indexer.totalChunks,
+                        lastIndexedAt: indexer.lastIndexedAt,
                         message: 'No indexed content found. Add files to docs/ and restart the MCP server.',
                     }, null, 2),
                 }],
@@ -403,25 +241,7 @@ server.registerTool(
         }
 
         try {
-            const queryEmbedding = await embedText(args.query);
-            const topK = Math.max(1, Math.min(50, args.topK ?? 5));
-            const minScore = Math.max(0, Math.min(1, args.minScore ?? 0.2));
-
-            const results = chunks
-                .map((chunk) => ({
-                    score: cosineSimilarity(queryEmbedding, chunk.embedding),
-                    filePath: chunk.filePath,
-                    chunkIndex: chunk.chunkIndex,
-                    wordRange: `${chunk.startWord}-${chunk.endWord}`,
-                    text: chunk.text,
-                }))
-                .filter((item) => item.score >= minScore)
-                .sort((left, right) => right.score - left.score)
-                .slice(0, topK)
-                .map((item) => ({
-                    ...item,
-                    score: Number(item.score.toFixed(4)),
-                }));
+            const results = await indexer.search(args.query, args.topK, args.minScore);
 
             const topScore = results.length > 0 ? results[0]?.score ?? 0 : 0;
             toolLog.toolEnd('search-documentation', Date.now() - start, `${results.length} result(s), top score: ${topScore}`);
@@ -431,9 +251,9 @@ server.registerTool(
                     type: 'text',
                     text: JSON.stringify({
                         query: args.query,
-                        indexedFiles: indexedFileCount,
-                        indexedChunks: chunks.length,
-                        lastIndexedAt,
+                        indexedFiles: indexer.indexedFileCount,
+                        indexedChunks: indexer.totalChunks,
+                        lastIndexedAt: indexer.lastIndexedAt,
                         resultCount: results.length,
                         results,
                     }, null, 2),
@@ -451,7 +271,8 @@ async function main() {
     mainLog.header('MTG MCP Server v1.0.0');
     mainLog.info('Starting up...');
 
-    await buildDocsIndex();
+    const documents = await loadDocuments();
+    await indexer.indexDocuments(documents);
 
     const transport = new StdioServerTransport();
     await server.connect(transport);
