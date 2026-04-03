@@ -31,7 +31,7 @@ Every variable uses the `MTG_MCP_` prefix to avoid collisions:
 | Variable                      | Default                          | Description                                |
 | ----------------------------- | -------------------------------- | ------------------------------------------ |
 | `MTG_MCP_DOCS_DIR`            | `./docs`                         | Directory containing documents to index    |
-| `MTG_MCP_INDEXED_DIR`         | `./docs/.indexed`                | Cache directory for computed embeddings    |
+| `MTG_MCP_INDEXED_DIR`         | `./docs/.cache`                  | Cache directory for computed embeddings    |
 | `MTG_MCP_EMBEDDING_MODEL`     | `Xenova/all-MiniLM-L6-v2`        | Sentence-transformer model (ONNX)          |
 | `MTG_MCP_ALLOWED_EXTENSIONS`  | `.md,.txt,.json,.html,.htm,.csv` | Comma-separated file extensions to include |
 | `MTG_MCP_MAX_FILE_SIZE_BYTES` | `20971520` (20 MB)               | Files larger than this are skipped         |
@@ -48,7 +48,7 @@ docs/
   terms_for_new_players.md
 ```
 
-The server indexes all documents at startup. Embeddings are cached in `docs/.indexed/` and only recomputed when the source file changes. Restart the server after adding or updating documents.
+The server indexes all documents at startup. Embeddings are cached in `docs/.cache/` and only recomputed when the source file changes. Restart the server after adding or updating documents.
 
 ## Running
 
@@ -132,7 +132,7 @@ src/
     query-cards.ts               # QueryCardsTool
     search-documentation.ts      # SearchDocumentationTool
 docs/                            # Documents indexed for semantic search
-  .indexed/                      # Cached embeddings (auto-generated)
+  .cache/                      # Cached embeddings (auto-generated)
 ```
 
 ## How search works
@@ -140,8 +140,39 @@ docs/                            # Documents indexed for semantic search
 1. On startup, `DocumentLoader` scans `docs/` for supported files.
 2. `FileIndexer` splits each document into overlapping word chunks.
 3. Each chunk is embedded using the configured sentence-transformer model (runs locally via ONNX).
-4. Embeddings are cached to `docs/.indexed/` - subsequent startups skip unchanged files.
+4. Embeddings are cached to `docs/.cache/` - subsequent startups skip unchanged files.
 5. When `search-documentation` is called, the query is embedded with the same model and ranked against all chunks by cosine similarity.
+
+## Sample Instructions for Copilot
+
+To get the best results when using this MCP server with Copilot create a instructions file like the following (adjust as needed):
+
+`.github/copilot-instructions.md`
+
+```md
+# MTG MCP Server - Copilot Instructions
+
+MCP server for Magic: The Gathering. TypeScript, strict mode, stdio transport.
+
+Card data: [MTG API](https://magicthegathering.io/). Rules docs: indexed from `docs/` at startup via semantic embeddings.
+
+## Tool Selection
+
+Always use tools - never guess or assume card data or rules.
+
+| Tool                   | Purpose                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `get-card`             | Fetch a single card by its known ID. Do not use for searching.                                                                |
+| `query-cards`          | Search/filter cards by name, color, type, set, rarity, artist, format, etc. Supports pagination (`page`/`pageSize`, max 100). |
+| `search-documentation` | Answer rules and game mechanics questions (trample, stack, combat phases, etc.). Do not use for card lookups.                 |
+
+## Routing
+
+1. Rules or mechanics question - use `search-documentation`.
+2. Known card ID - use `get-card`.
+3. Card search by any attribute - use `query-cards`.
+4. After returning card results, check whether related rules apply and call `search-documentation` if so.
+```
 
 ## License
 

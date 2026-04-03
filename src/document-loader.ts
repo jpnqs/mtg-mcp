@@ -28,7 +28,7 @@ export class DocumentLoader {
         this.docsDir = options.docsDir;
         this.allowedExtensions = options.allowedExtensions;
         this.maxFileSizeBytes = options.maxFileSizeBytes;
-        this.skipDirs = options.skipDirs ?? new Set(['.indexed']);
+        this.skipDirs = options.skipDirs ?? new Set(['.cache']);
     }
 
     // ── Public API ───────────────────────────────────────────────────

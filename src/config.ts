@@ -45,7 +45,7 @@ const PREFIX = 'MTG_MCP_';
 export const DOCS_DIR = envString(`${PREFIX}DOCS_DIR`, DEFAULT_DOCS_DIR);
 
 /** Directory where cached embeddings are stored. Override with `MTG_MCP_INDEXED_DIR`. */
-export const INDEXED_DIR = envString(`${PREFIX}INDEXED_DIR`, path.join(DOCS_DIR, '.indexed'));
+export const INDEXED_DIR = envString(`${PREFIX}INDEXED_DIR`, path.join(DOCS_DIR, '.cache'));
 
 /** Sentence-transformer model identifier. Override with `MTG_MCP_EMBEDDING_MODEL`. */
 export const EMBEDDING_MODEL = envString(`${PREFIX}EMBEDDING_MODEL`, DEFAULT_EMBEDDING_MODEL);
